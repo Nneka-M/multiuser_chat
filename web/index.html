@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6feb">
+<title>TCP Chat</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --text: #1b1f27; --muted: #6a7280; --line: #dfe3ea;
+    --accent: #1f6feb; --accent-text: #ffffff; --mine: #dbe8ff; --dm: #f1e3ff; --sys: #6a7280; --err: #c0262d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11151c; --card: #1a202b; --text: #e8ecf3; --muted: #98a2b3; --line: #2b3342;
+            --accent: #4c8dff; --accent-text: #0b1220; --mine: #23406e; --dm: #44295f; --sys: #98a2b3; --err: #ff7b81; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         padding-top: env(safe-area-inset-top, 0); padding-bottom: env(safe-area-inset-bottom, 0); }
+  .hidden { display: none !important; }
+  .screen { height: 100%; height: 100dvh; display: flex; flex-direction: column; }
+
+  /* login */
+  #login { justify-content: center; align-items: center; padding: 24px; gap: 12px; text-align: center; }
+  #login h1 { margin: 0; font-size: 28px; }
+  #login p { margin: 0 0 8px; color: var(--muted); max-width: 320px; }
+  #login input { width: 100%; max-width: 320px; }
+  input[type=text] { font-size: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px;
+                     background: var(--card); color: var(--text); outline: none; }
+  input[type=text]:focus { border-color: var(--accent); }
+  button { font-size: 16px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--accent);
+           color: var(--accent-text); font-weight: 600; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--accent); padding: 8px 10px; }
+  button:disabled { opacity: .5; }
+  #login button { width: 100%; max-width: 320px; }
+  #loginErr { color: var(--err); min-height: 1.4em; font-size: 14px; }
+
+  /* chat */
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--card);
+           border-bottom: 1px solid var(--line); }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: #2da44e; flex: none; }
+  #dot.off { background: var(--err); }
+  #me { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #banner { background: var(--err); color: #fff; padding: 8px 14px; display: flex; align-items: center;
+            justify-content: space-between; gap: 10px; font-size: 14px; }
+  #banner button { background: #fff; color: var(--err); padding: 6px 12px; font-size: 14px; }
+  #users { display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; background: var(--card);
+           border-bottom: 1px solid var(--line); -webkit-overflow-scrolling: touch; }
+  .chip { flex: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg);
+          color: var(--text); font-size: 14px; font-weight: 500; }
+  .chip.sel { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  #log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+         -webkit-overflow-scrolling: touch; }
+  .msg { max-width: 82%; padding: 8px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line);
+         align-self: flex-start; overflow-wrap: anywhere; }
+  .msg.mine { align-self: flex-end; background: var(--mine); border-color: transparent; }
+  .msg.dm { background: var(--dm); border-color: transparent; }
+  .meta { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  .sys { align-self: center; font-size: 13px; color: var(--sys); text-align: center; }
+  .errline { align-self: center; font-size: 13px; color: var(--err); text-align: center; }
+  /* voice call (WebRTC) */
+  #callbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--card);
+             border-bottom: 1px solid var(--line); font-size: 14px; }
+  #callbar button { padding: 8px 14px; font-size: 14px; }
+  #callbar label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 4px; }
+  #callInfo { flex: 1; min-width: 120px; font-weight: 600; }
+  #callStats { flex-basis: 100%; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; color: var(--muted);
+               overflow-wrap: anywhere; white-space: pre-wrap; }
+  button.ok { background: #2da44e; color: #fff; }
+  button.bad { background: var(--err); color: #fff; }
+  #composer { display: flex; gap: 8px; padding: 10px 12px; background: var(--card); border-top: 1px solid var(--line); }
+  #text { flex: 1; min-width: 0; }
+</style>
+</head>
+<body>
+
+<div id="login" class="screen">
+  <h1>TCP Chat</h1>
+  <p>Real-time group and private chat. Pick a username (3&ndash;16 letters, digits or underscore).</p>
+  <input id="name" type="text" maxlength="16" autocomplete="off" autocapitalize="off" autocorrect="off"
+         spellcheck="false" placeholder="Username" aria-label="Username">
+  <button id="join">Join chat</button>
+  <div id="loginErr" role="alert"></div>
+</div>
+
+<div id="chat" class="screen hidden">
+  <header>
+    <span id="dot" title="connection status"></span>
+    <span id="me"></span>
+    <button id="leave" class="ghost">Leave</button>
+  </header>
+  <div id="banner" class="hidden"><span>Disconnected from server</span><button id="reconnect">Reconnect</button></div>
+  <div id="users" aria-label="Online users"></div>
+  <div id="callbar" class="hidden">
+    <span id="callInfo"></span>
+    <button id="callBtn">Call</button>
+    <button id="acceptBtn" class="ok hidden">Accept</button>
+    <button id="declineBtn" class="bad hidden">Decline</button>
+    <button id="hangBtn" class="bad hidden">Hang up</button>
+    <label id="toneLbl"><input type="checkbox" id="tone"> test tone instead of mic</label>
+    <div id="callStats"></div>
+  </div>
+  <audio id="remote" autoplay playsinline></audio>
+  <div id="log" aria-live="polite"></div>
+  <div id="composer">
+    <input id="text" type="text" maxlength="500" autocomplete="off" placeholder="Message everyone" aria-label="Message">
+    <button id="send">Send</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var ws = null, me = "", joined = false, target = null, users = [], leaving = false;
+
+  // ---- tiny helpers -------------------------------------------------------
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function addNode(node) {
+    var log = $("log"), nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    log.appendChild(node);
+    if (nearBottom || node.classList.contains("mine")) log.scrollTop = log.scrollHeight;
+  }
+  function line(cls, text) { addNode(el("div", cls, text)); }       // textContent only: no HTML injection
+  function setStatus(on) { $("dot").classList.toggle("off", !on); $("banner").classList.toggle("hidden", on); }
+
+  function renderUsers() {
+    var box = $("users"); box.textContent = "";
+    var all = el("button", "chip" + (target === null ? " sel" : ""), "Everyone");
+    all.onclick = function () { setTarget(null); };
+    box.appendChild(all);
+    users.forEach(function (u) {
+      if (u === me) return;
+      var c = el("button", "chip" + (target === u ? " sel" : ""), u);
+      c.onclick = function () { setTarget(target === u ? null : u); };
+      box.appendChild(c);
+    });
+  }
+  function setTarget(t) {
+    target = t;
+    $("text").placeholder = t ? "Private message to " + t : "Message everyone";
+    renderUsers();
+    refreshCallUI();
+  }
+
+  // ---- connection ---------------------------------------------------------
+  function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+  function connect(name) {
+    leaving = false; joined = false;
+    $("loginErr").textContent = ""; $("join").disabled = true;
+    var proto = location.protocol === "https:" ? "wss://" : "ws://";
+    try { ws = new WebSocket(proto + location.host + "/ws"); }
+    catch (e) { loginFail("Could not open a connection."); return; }
+    var mine = ws;
+    mine.onopen = function () { send({ type: "join", username: name, features: ["webcall"] }); };
+    mine.onmessage = function (ev) {
+      var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      handle(m, name);
+    };
+    mine.onclose = function () {
+      if (mine !== ws) return;
+      $("join").disabled = false;
+      if (!joined) {
+        if (!$("chat").classList.contains("hidden")) { setStatus(false); return; }      // failed reconnect: stay in chat view
+        if (!$("loginErr").textContent) loginFail("Could not connect to the chat server.");
+        return;
+      }
+      if (callState !== "idle") endCallLocal("connection lost");
+      if (!leaving) { setStatus(false); line("sys", "Connection lost."); }
+    };
+    mine.onerror = function () {};
+  }
+  function loginFail(msg) {
+    $("loginErr").textContent = msg; $("join").disabled = false;
+    $("login").classList.remove("hidden"); $("chat").classList.add("hidden");
+  }
+
+  function handle(m, name) {
+    switch (m.type) {
+      case "welcome":
+        joined = true; me = m.username; users = m.users || [];
+        store("tcpchat_name", me);
+        $("me").textContent = me;
+        $("login").classList.add("hidden"); $("chat").classList.remove("hidden");
+        $("join").disabled = false; setStatus(true); setTarget(null);
+        line("sys", "You joined as " + me + ". Tap a name above to send a private message.");
+        $("text").focus();
+        break;
+      case "msg": {
+        var d = el("div", "msg" + (m.from === me ? " mine" : ""));
+        d.appendChild(el("div", "meta", (m.from === me ? "You" : m.from) + " \u00b7 " + (m.ts || "")));
+        d.appendChild(el("div", "", m.text));
+        addNode(d); break;
+      }
+      case "dm": {
+        var p = el("div", "msg dm" + (m.from === me ? " mine" : ""));
+        var who = m.from === me ? "You \u2192 " + m.to : m.from + " \u2192 you";
+        p.appendChild(el("div", "meta", "Private \u00b7 " + who + " \u00b7 " + (m.ts || "")));
+        p.appendChild(el("div", "", m.text));
+        addNode(p); break;
+      }
+      case "system":
+        line("sys", m.text); send({ type: "users" }); break;
+      case "users":
+        users = m.users || []; if (target && users.indexOf(target) < 0) target = null; setTarget(target); break;
+      case "call_ringing":
+        callId = m.call_id; callPeer = m.to; setCallState("ringing_out"); break;
+      case "call_invite":
+        callId = m.call_id; callPeer = m.from; setCallState("ringing_in");
+        line("sys", "Incoming call from " + m.from + ". Accept or decline in the bar above."); break;
+      case "call_start":
+        if (m.call_id === callId && m.mode === "webrtc") beginWebRtc(m); break;
+      case "rtc":
+        if (m.call_id === callId) sigChain = sigChain.then(function () { return onSignal(m.data); }).catch(callFail);
+        break;
+      case "call_ended":
+        if (m.call_id === callId) endCallLocal(m.reason || "ended"); break;
+      case "error":
+        if (!joined) {
+          if (!$("chat").classList.contains("hidden")) line("errline", m.reason + " \u2013 tap Reconnect to try again.");
+          else $("loginErr").textContent = m.reason;
+          try { ws.close(); } catch (e) {}
+        } else line("errline", m.reason);
+        break;
+    }
+  }
+
+  // ---- voice call (WebRTC) ------------------------------------------------
+  // Signalling (who is calling, SDP offer/answer, ICE candidates) travels over the chat WebSocket (TCP).
+  // The audio itself is SRTP over UDP, sent to the TURN relay on the server (iceTransportPolicy "relay"),
+  // so every packet crosses the VM where the loss rule is applied.
+  var callState = "idle", callId = null, callPeer = null, pc = null, localStream = null, localTrack = null;
+  var toneCtx = null, statsTimer = null, sigChain = Promise.resolve(), pendingCand = [], lastStats = null, callT0 = 0;
+  var canMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  $("tone").checked = !canMic;
+
+  function setCallState(st) { callState = st; refreshCallUI(); }
+  function refreshCallUI() {
+    var idle = callState === "idle";
+    $("callbar").classList.toggle("hidden", idle && !target);
+    $("callBtn").classList.toggle("hidden", !(idle && target));
+    $("callBtn").textContent = target ? "Call " + target : "Call";
+    $("toneLbl").classList.toggle("hidden", !idle);
+    $("acceptBtn").classList.toggle("hidden", callState !== "ringing_in");
+    $("declineBtn").classList.toggle("hidden", callState !== "ringing_in");
+    $("hangBtn").classList.toggle("hidden", callState !== "ringing_out" && callState !== "active");
+    $("hangBtn").textContent = callState === "ringing_out" ? "Cancel" : "Hang up";
+    $("callInfo").textContent = { idle: "", ringing_out: "Calling " + callPeer + "…",
+      ringing_in: "Incoming call from " + callPeer, active: "In call with " + callPeer }[callState];
+    if (idle) $("callStats").textContent = "";
+  }
+  function sendRtc(data) {
+    var raw = JSON.stringify({ type: "rtc", call_id: callId, data: data });
+    if (raw.length > 3800) throw new Error("call signalling message too large (" + raw.length + " bytes)");
+    send({ type: "rtc", call_id: callId, data: data });
+  }
+  function callFail(e) {
+    line("errline", "Call problem: " + (e && e.message ? e.message : e));
+    if (callState !== "idle") send({ type: "call_end", call_id: callId });
+  }
+  async function getLocalTrack() {
+    if (!$("tone").checked && canMic) {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        return localStream.getAudioTracks()[0];
+      } catch (e) { line("errline", "Microphone unavailable (" + e.name + "); sending a test tone instead."); }
+    } else if (!canMic) {
+      line("errline", "Chrome blocks the microphone on plain http pages, so a test tone is being sent. " +
+                      "To use the mic, enable the insecure-origin flag for this address.");
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    toneCtx = new AC(); try { await toneCtx.resume(); } catch (e) {}
+    var osc = toneCtx.createOscillator(), g = toneCtx.createGain(), dest = toneCtx.createMediaStreamDestination();
+    osc.frequency.value = 440; g.gain.value = 0.15; osc.connect(g); g.connect(dest); osc.start();
+    localStream = dest.stream;
+    return localStream.getAudioTracks()[0];
+  }
+  function preferOpus(tr) {                       // smaller SDP (fits the 4 KB chat frame) and one known codec
+    try {
+      var codecs = RTCRtpReceiver.getCapabilities("audio").codecs.filter(function (c) { return /opus/i.test(c.mimeType); });
+      if (codecs.length) tr.setCodecPreferences(codecs);
+    } catch (e) {}
+  }
+  async function setupPeer(m) {
+    pendingCand = []; lastStats = null; callT0 = Date.now();
+    pc = new RTCPeerConnection({ iceServers: [m.ice], iceTransportPolicy: m.force_relay ? "relay" : "all" });
+    var mine = pc;
+    pc.onicecandidate = function (e) { if (e.candidate && mine === pc) { try { sendRtc(e.candidate.toJSON()); } catch (x) { callFail(x); } } };
+    pc.ontrack = function (e) {
+      $("remote").srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+      var pr = $("remote").play(); if (pr && pr.catch) pr.catch(function () {});
+    };
+    pc.onconnectionstatechange = function () {
+      if (mine !== pc) return;
+      if (pc.connectionState === "connected") line("sys", "Call connected (audio over UDP via the server relay).");
+      if (pc.connectionState === "failed") callFail(new Error("could not connect the audio path (is UDP 3478 open on the server?)"));
+    };
+    localTrack = await getLocalTrack();
+    if (m.role === "offerer") {
+      var tr = pc.addTransceiver(localTrack, { direction: "sendrecv", streams: [localStream] });
+      preferOpus(tr);
+      var offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendRtc({ type: "offer", sdp: offer.sdp });
+    }
+    clearInterval(statsTimer); statsTimer = setInterval(pollStats, 1000);
+  }
+  function beginWebRtc(m) {
+    setCallState("active");
+    line("sys", "Call with " + m.peer + " starting…");
+    sigChain = setupPeer(m).catch(callFail);      // offers that arrive early wait behind this
+  }
+  async function flushCandidates() {
+    var list = pendingCand; pendingCand = [];
+    for (var i = 0; i < list.length; i++) { try { await pc.addIceCandidate(list[i]); } catch (e) {} }
+  }
+  async function onSignal(d) {
+    if (!pc || !d) return;
+    if (d.type === "offer") {
+      await pc.setRemoteDescription({ type: "offer", sdp: d.sdp });
+      pc.addTrack(localTrack, localStream);
+      var ans = await pc.createAnswer();
+      await pc.setLocalDescription(ans);
+      sendRtc({ type: "answer", sdp: ans.sdp });
+      await flushCandidates();
+    } else if (d.type === "answer") {
+      await pc.setRemoteDescription({ type: "answer", sdp: d.sdp });
+      await flushCandidates();
+    } else if (d.candidate !== undefined) {
+      if (pc.remoteDescription) { try { await pc.addIceCandidate(d); } catch (e) {} } else pendingCand.push(d);
+    }
+  }
+  async function pollStats() {
+    if (!pc) return;
+    var r; try { r = await pc.getStats(); } catch (e) { return; }
+    var inb = null, outb = null, pair = null, locals = {};
+    r.forEach(function (s) {
+      if (s.type === "inbound-rtp" && s.kind === "audio") inb = s;
+      else if (s.type === "outbound-rtp" && s.kind === "audio") outb = s;
+      else if (s.type === "candidate-pair" && s.nominated && s.state === "succeeded") pair = s;
+      else if (s.type === "local-candidate") locals[s.id] = s;
+    });
+    var rcv = inb ? inb.packetsReceived || 0 : 0, lost = inb ? Math.max(0, inb.packetsLost || 0) : 0;
+    var exp = rcv + lost, pct = exp ? (100 * lost / exp) : 0;
+    var path = "negotiating…";
+    if (pair && locals[pair.localCandidateId]) {
+      var lc = locals[pair.localCandidateId];
+      path = lc.candidateType + " / " + String(lc.protocol).toUpperCase();
+    }
+    lastStats = { sent: outb ? outb.packetsSent || 0 : 0, rcv: rcv, lost: lost, exp: exp, pct: pct,
+                  jitter: inb && inb.jitter !== undefined ? inb.jitter * 1000 : 0,
+                  rtt: pair && pair.currentRoundTripTime ? pair.currentRoundTripTime * 1000 : 0, path: path };
+    $("callStats").textContent = "path " + path + "  |  sent " + lastStats.sent + "  |  received " + rcv + " of " + exp +
+      "  |  LOST " + lost + " (" + pct.toFixed(1) + "%)  |  jitter " + lastStats.jitter.toFixed(0) + " ms" +
+      (lastStats.rtt ? "  |  RTT " + lastStats.rtt.toFixed(0) + " ms" : "");
+  }
+  function endCallLocal(reason) {
+    var had = pc !== null, st = lastStats, peer = callPeer;
+    clearInterval(statsTimer); statsTimer = null;
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    if (localStream) localStream.getTracks().forEach(function (t) { t.stop(); });
+    if (toneCtx) { try { toneCtx.close(); } catch (e) {} toneCtx = null; }
+    localStream = localTrack = null; $("remote").srcObject = null;
+    sigChain = Promise.resolve(); pendingCand = [];
+    callId = callPeer = null; setCallState("idle");
+    if (had && st) {
+      line("sys", "Call with " + peer + " ended (" + reason + "). Sent " + st.sent + ", received " + st.rcv + " of " + st.exp +
+                  " expected, LOST " + st.lost + " (" + st.pct.toFixed(1) + "%). Lost audio packets are never resent.");
+    } else line("sys", "Call ended: " + reason);
+  }
+  $("callBtn").onclick = function () { if (target) send({ type: "call", to: target }); };
+  $("acceptBtn").onclick = function () { send({ type: "call_answer", call_id: callId, accept: true }); };
+  $("declineBtn").onclick = function () { send({ type: "call_answer", call_id: callId, accept: false }); };
+  $("hangBtn").onclick = function () { send({ type: "call_end", call_id: callId }); };
+
+  // ---- UI events ----------------------------------------------------------
+  function doJoin() {
+    var name = $("name").value.trim();
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) { $("loginErr").textContent = "Use 3\u201316 letters, digits or underscore."; return; }
+    connect(name);
+  }
+  function doSend() {
+    var t = $("text").value.trim(); if (!t || !joined) return;
+    if (!ws || ws.readyState !== 1) { setStatus(false); return; }
+    send(target ? { type: "dm", to: target, text: t } : { type: "msg", text: t });
+    $("text").value = ""; $("text").focus();
+  }
+  $("join").onclick = doJoin;
+  $("name").addEventListener("keydown", function (e) { if (e.key === "Enter") doJoin(); });
+  $("send").onclick = doSend;
+  $("text").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); doSend(); } });
+  $("leave").onclick = function () {
+    leaving = true;
+    if (callState !== "idle") { send({ type: "call_end", call_id: callId }); endCallLocal("you left"); }
+    if (ws && ws.readyState === 1) send({ type: "quit" });
+    try { ws.close(); } catch (e) {}
+    joined = false; $("log").textContent = ""; me = ""; target = null;
+    $("chat").classList.add("hidden"); $("login").classList.remove("hidden"); $("join").disabled = false;
+  };
+  $("reconnect").onclick = function () {
+    var name = me || $("name").value.trim(); if (!name) return;
+    connect(name);
+  };
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && joined && ws && ws.readyState > 1) setStatus(false);
+  });
+
+  var saved = store("tcpchat_name"); if (saved) $("name").value = saved;
+})();
+</script>
+</body>
+</html>

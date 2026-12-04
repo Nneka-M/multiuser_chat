@@ -1,0 +1,5 @@
+# Keep Linux line endings for files that run on the VM / in CI
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.html text eol=lf

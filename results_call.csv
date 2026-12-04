@@ -1,0 +1,7 @@
+time,me,peer,server,duration_s,source,sent,expected,received,lost,loss_pct,out_of_order,duplicates,late_dropped,jitter_ms,relay_from_me_lost,relay_from_peer_lost,end_reason
+2026-11-27 11:53:52,bob,alice,34.35.10.214,12.3,tone,600,518,510,8,1.5,0,0,0,22.7,0,0,alice hung up
+time,me,peer,server,duration_s,source,sent,expected,received,lost,loss_pct,out_of_order,duplicates,late_dropped,jitter_ms,relay_from_me_lost,relay_from_peer_lost,end_reason
+2026-11-27 11:53:52,alice,bob,34.35.10.214,12.2,tone,597,516,508,8,1.6,0,0,0,23.0,0,0,alice hung up
+2026-11-27 11:59:58,alice,bob,34.35.10.214,8.8,tone,426,411,406,5,1.2,0,0,0,19.9,0,0,alice hung up
+2026-11-27 11:59:58,bob,alice,34.35.10.214,8.8,tone,428,415,411,4,1.0,0,0,0,18.2,0,0,alice hung up
+2026-11-27 13:05:29,alice,bob,127.0.0.1,10.0,tone,488,484,484,0,0.0,0,0,0,0.2,0,0,bob hung up
