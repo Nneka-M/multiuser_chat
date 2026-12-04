@@ -1,0 +1,57 @@
+name: CI
+
+# Runs on every push to main and on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:          # also lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read              # CI only needs to read the code
+
+concurrency:                  # a newer push cancels an older, still-running check of the same branch
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"      # same as the VM and pyproject.toml (>=3.12); no packages to install
+
+      - name: Syntax check (Python and shell scripts)
+        run: |
+          python -m compileall -q .
+          for f in *.sh; do bash -n "$f" && echo "ok  $f"; done
+
+      - name: Chat protocol tests (26 checks)
+        run: python test_chat.py
+
+      - name: Call feature tests (40 checks)
+        run: python test_call.py
+
+      - name: Web gateway smoke test
+        run: |
+          CHAT_HOST=127.0.0.1 CHAT_PORT=5100 CALL_UDP_PORT=5102 CHAT_LOG=smoke_server.log python server.py &
+          SERVER_PID=$!
+          WEB_HOST=127.0.0.1 WEB_PORT=8180 CHAT_TARGET_PORT=5100 WEB_LOG=smoke_gateway.log python web_gateway.py &
+          GATEWAY_PID=$!
+          trap 'kill $SERVER_PID $GATEWAY_PID 2>/dev/null || true' EXIT
+          sleep 3
+          curl -fsS http://127.0.0.1:8180/healthz
+          curl -fsS http://127.0.0.1:8180/ | grep -q "<title>"
+          echo "gateway serves the page and answers health checks"
+
+      - name: Keep server logs if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-logs
+          path: "*.log"
+          if-no-files-found: ignore
